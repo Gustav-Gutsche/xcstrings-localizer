@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from 'react'
 import { translateStrings, SUPPORTED_LANGUAGES, PROVIDERS, DEFAULT_CONCURRENT_REQUESTS, DEFAULT_TEXTS_PER_BATCH } from '../services/translationService'
-import { parseXCStrings, generateXCStrings, getTranslationStats } from '../utils/xcstringsParser'
+import { parseXCStrings, generateXCStrings, getSourceLanguage, getTranslationStats } from '../utils/xcstringsParser'
 import { PROTECTED_WORDS_KEY } from '../constants'
 
 export function useTranslation() {
@@ -15,6 +15,8 @@ export function useTranslation() {
   const [languageSearch, setLanguageSearch] = useState('')
   const [concurrency, setConcurrency] = useState(DEFAULT_CONCURRENT_REQUESTS)
   const [batchSize, setBatchSize] = useState(DEFAULT_TEXTS_PER_BATCH)
+  const sourceLanguage = getSourceLanguage(xcstringsData)
+  const targetLanguages = SUPPORTED_LANGUAGES.filter(lang => lang.code !== sourceLanguage)
 
   const [protectedWords, setProtectedWords] = useState(() => {
     const saved = localStorage.getItem(PROTECTED_WORDS_KEY)
@@ -56,6 +58,7 @@ export function useTranslation() {
     try {
       const text = await file.text()
       const data = parseXCStrings(text)
+      setSelectedLanguages(prev => prev.filter(lang => lang !== getSourceLanguage(data)))
       setXcstringsData(data)
       setFileName(file.name)
       const fileStats = getTranslationStats(data)
@@ -95,6 +98,7 @@ export function useTranslation() {
   }
 
   const handleLanguageToggle = (langCode) => {
+    if (langCode === sourceLanguage) return
     setSelectedLanguages(prev =>
       prev.includes(langCode)
         ? prev.filter(l => l !== langCode)
@@ -103,10 +107,10 @@ export function useTranslation() {
   }
 
   const handleSelectAll = () => {
-    if (selectedLanguages.length === SUPPORTED_LANGUAGES.length) {
+    if (selectedLanguages.length === targetLanguages.length) {
       setSelectedLanguages([])
     } else {
-      setSelectedLanguages(SUPPORTED_LANGUAGES.map(l => l.code))
+      setSelectedLanguages(targetLanguages.map(l => l.code))
     }
   }
 

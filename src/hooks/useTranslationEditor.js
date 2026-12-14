@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
-import { getTranslationStats } from '../utils/xcstringsParser'
+import { getSourceText, getTranslationStats } from '../utils/xcstringsParser'
 import { ITEMS_PER_PAGE } from '../constants'
 
 export function useTranslationEditor(xcstringsData, setXcstringsData, stats, setStats, addLog) {
@@ -10,7 +10,7 @@ export function useTranslationEditor(xcstringsData, setXcstringsData, stats, set
 
   const availableLanguages = useMemo(() => {
     if (!stats) return []
-    return stats.languages.filter(l => l !== 'en')
+    return stats.languages.filter(l => l !== stats.sourceLanguage)
   }, [stats])
 
   const filteredTranslations = useMemo(() => {
@@ -19,11 +19,10 @@ export function useTranslationEditor(xcstringsData, setXcstringsData, stats, set
     const entries = Object.entries(xcstringsData.strings)
       .map(([key, value]) => {
         const localizations = value?.localizations || {}
-        const englishText = localizations.en?.stringUnit?.value || key
 
         return {
           key,
-          english: englishText,
+          source: getSourceText(xcstringsData, key),
           translations: localizations
         }
       })
@@ -31,11 +30,11 @@ export function useTranslationEditor(xcstringsData, setXcstringsData, stats, set
         if (searchQuery) {
           const query = searchQuery.toLowerCase()
           const matchesKey = item.key.toLowerCase().includes(query)
-          const matchesEnglish = item.english.toLowerCase().includes(query)
+          const matchesSource = item.source.toLowerCase().includes(query)
           const matchesTranslation = Object.values(item.translations).some(t =>
             t?.stringUnit?.value?.toLowerCase().includes(query)
           )
-          if (!matchesKey && !matchesEnglish && !matchesTranslation) return false
+          if (!matchesKey && !matchesSource && !matchesTranslation) return false
         }
 
         if (filterLang !== 'all') {

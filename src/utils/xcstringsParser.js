@@ -1,3 +1,12 @@
+export function getSourceLanguage(data) {
+  return data?.sourceLanguage || 'en'
+}
+
+// Xcode uses the key as the source text when no explicit source value exists.
+export function getSourceText(data, key) {
+  return data?.strings?.[key]?.localizations?.[getSourceLanguage(data)]?.stringUnit?.value ?? key
+}
+
 /**
  * Parse an .xcstrings file content
  * @param {string} content - The JSON content of the .xcstrings file
@@ -69,9 +78,10 @@ export function generateXCStrings(data) {
 export function getTranslationStats(data, targetLanguages = []) {
   const strings = data.strings || {}
   const keys = Object.keys(strings)
+  const sourceLanguage = getSourceLanguage(data)
 
   // Collect all languages
-  const languagesSet = new Set()
+  const languagesSet = new Set([sourceLanguage])
 
   for (const key of keys) {
     const localizations = strings[key]?.localizations || {}
@@ -90,7 +100,10 @@ export function getTranslationStats(data, targetLanguages = []) {
     translationCounts[lang] = 0
     missingCounts[lang] = 0
     for (const key of keys) {
-      if (strings[key]?.localizations?.[lang]?.stringUnit?.value) {
+      const text = lang === sourceLanguage
+        ? getSourceText(data, key)
+        : strings[key]?.localizations?.[lang]?.stringUnit?.value
+      if (text) {
         translationCounts[lang]++
       } else {
         missingCounts[lang]++
@@ -111,7 +124,7 @@ export function getTranslationStats(data, targetLanguages = []) {
     languages,
     translationCounts,
     missingCounts,
-    sourceLanguage: data.sourceLanguage || 'en'
+    sourceLanguage
   }
 }
 
@@ -124,15 +137,15 @@ export function getTranslationStats(data, targetLanguages = []) {
 export function getMissingTranslations(data, targetLanguages) {
   const strings = data.strings || {}
   const missing = {}
+  const sourceLanguage = getSourceLanguage(data)
 
   for (const [key, value] of Object.entries(strings)) {
     const localizations = value?.localizations || {}
-    const missingLangs = targetLanguages.filter(lang => !localizations[lang])
+    const missingLangs = targetLanguages.filter(lang => lang !== sourceLanguage && !localizations[lang])
 
     if (missingLangs.length > 0) {
-      const englishText = localizations.en?.stringUnit?.value || key
       missing[key] = {
-        englishText,
+        sourceText: getSourceText(data, key),
         missingLanguages: missingLangs
       }
     }

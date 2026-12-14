@@ -10,7 +10,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from '@/components/ui/textarea'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { SUPPORTED_LANGUAGES, PROVIDERS } from '../services/translationService'
+import { SUPPORTED_LANGUAGES, PROVIDERS, getLanguageName } from '../services/translationService'
+import { getSourceLanguage, getSourceText } from '../utils/xcstringsParser'
 import { Languages, Upload, Sparkles, FileText, Download, Search, Edit3, Shield, Zap, Terminal, CheckCircle2, AlertCircle, Clock, X, Plus, ChevronLeft, ChevronRight, Loader2, ChevronDown } from 'lucide-react'
 
 export function XCStringsPage({
@@ -65,6 +66,10 @@ export function XCStringsPage({
   handleSaveEdit,
   ITEMS_PER_PAGE,
 }) {
+  const sourceLanguage = getSourceLanguage(xcstringsData)
+  const sourceName = getLanguageName(sourceLanguage)
+  const targetLanguages = SUPPORTED_LANGUAGES.filter(lang => lang.code !== sourceLanguage)
+
   return (
     <>
       <div className="space-y-8">
@@ -310,6 +315,9 @@ export function XCStringsPage({
                       <Languages className="h-4 w-4 text-muted-foreground" />
                       <span className="text-sm font-medium">{stats.languages.length} languages</span>
                     </div>
+                    <div className="text-sm text-muted-foreground">
+                      Source: <span className="font-medium text-foreground">{sourceName} ({sourceLanguage})</span>
+                    </div>
                     {selectedLanguages.length > 0 && (
                       <div className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-amber-500/10 text-amber-500 ml-auto">
                         <Clock className="h-4 w-4" />
@@ -339,7 +347,7 @@ export function XCStringsPage({
                     </div>
                   </div>
                   <Button variant="outline" size="sm" onClick={handleSelectAll} className="h-9">
-                    {selectedLanguages.length === SUPPORTED_LANGUAGES.length ? 'Deselect All' : 'Select All'}
+                    {selectedLanguages.length === targetLanguages.length ? 'Deselect All' : 'Select All'}
                   </Button>
                 </div>
               </CardHeader>
@@ -354,7 +362,7 @@ export function XCStringsPage({
                   />
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                  {SUPPORTED_LANGUAGES
+                  {targetLanguages
                     .filter(lang => {
                       if (!languageSearch) return true
                       const q = languageSearch.toLowerCase()
@@ -585,7 +593,7 @@ export function XCStringsPage({
                     <TableHeader>
                       <TableRow className="bg-muted/30 hover:bg-muted/30">
                         <TableHead className="w-[180px] font-semibold">Key</TableHead>
-                        <TableHead className="w-[250px] font-semibold">English</TableHead>
+                        <TableHead className="w-[250px] font-semibold">Source ({sourceName})</TableHead>
                         <TableHead className="font-semibold">Translations</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -614,7 +622,7 @@ export function XCStringsPage({
                             </TableCell>
                             <TableCell className="align-top py-3 min-w-[200px] max-w-[300px]">
                               <div className="text-sm whitespace-pre-wrap break-words">
-                                {item.english}
+                                {item.source}
                               </div>
                             </TableCell>
                             <TableCell className="py-3">
@@ -733,9 +741,9 @@ export function XCStringsPage({
                 <p className="font-mono text-sm break-all mt-1 text-muted-foreground">{editDialog.key}</p>
               </div>
               <div className="pt-2 border-t border-border/50">
-                <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Original (English)</Label>
+                <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Original ({sourceName})</Label>
                 <p className="text-sm mt-1">
-                  {xcstringsData?.strings?.[editDialog.key]?.localizations?.en?.stringUnit?.value || editDialog.key}
+                  {getSourceText(xcstringsData, editDialog.key)}
                 </p>
               </div>
             </div>

@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "lint": "eslint .",
+    "test": "node --test src/utils/xcstringsParser.test.js src/services/translationService.test.js",
     "deploy": "npm run build && npx gh-pages -d dist",
     "deploy:cloudflare": "npm run build && npx wrangler pages deploy dist --project-name xcstrings-localizer --branch production",
     "tauri": "tauri",

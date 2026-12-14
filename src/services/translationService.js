@@ -1,4 +1,7 @@
+import { getSourceLanguage, getSourceText } from '../utils/xcstringsParser.js'
+
 export const SUPPORTED_LANGUAGES = [
+  { code: 'en', name: 'English', flag: '🇬🇧' },
   { code: 'fr', name: 'French', flag: '🇫🇷' },
   { code: 'es', name: 'Spanish', flag: '🇪🇸' },
   { code: 'de', name: 'German', flag: '🇩🇪' },
@@ -189,6 +192,7 @@ export async function fetchOpenAIModels(apiKey) {
 }
 
 const LANG_NAMES = {
+  'en': 'English',
   'fr': 'French',
   'es': 'Spanish',
   'de': 'German',
@@ -231,6 +235,10 @@ export const DEFAULT_CONCURRENT_REQUESTS = 10
 export const DEFAULT_TEXTS_PER_BATCH = 5  // How many texts to translate in a single API call
 const REQUEST_DELAY = 50
 
+export function getLanguageName(language) {
+  return LANG_NAMES[language] || language
+}
+
 function findFormatSpecifiers(text) {
   const specifiers = []
   const regex = /(%[@dislf\d.$+\-#]*[dislf@]|%[0-9]+\$[@dislf]|%[1-9]\$[@dislf]|%\.[0-9]f)/g
@@ -245,12 +253,13 @@ async function delay(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-function buildPrompt(text, targetLangs, protectedWords) {
+function buildPrompt(text, targetLangs, protectedWords, sourceLanguage = 'en') {
   const formatSpecifiers = findFormatSpecifiers(text)
   const protectedList = protectedWords.length > 0 ? protectedWords.join(', ') : null
   const langList = targetLangs.map(lang => `${lang} (${LANG_NAMES[lang] || lang})`).join(', ')
+  const sourceName = getLanguageName(sourceLanguage)
 
-  let systemMessage = `You are a professional translator for a mobile app. Translate English text to multiple languages.
+  let systemMessage = `You are a professional translator for a mobile app. Translate ${sourceName} (${sourceLanguage}) text to multiple languages.
 
 CRITICAL RULES:
 1. Preserve ALL formatting specifiers (%@, %d, %lld, %s, etc.) EXACTLY as they appear
@@ -272,9 +281,9 @@ ${protectedList ? '6' : '5'}. Your output must be ONLY a JSON object with this s
   }
 }`
 
-  let userMessage = `Translate this English text to the following languages: ${langList}
+  let userMessage = `Translate this ${sourceName} (${sourceLanguage}) text to the following languages: ${langList}
 
-English text: "${text}"
+Source text: "${text}"
 `
 
   if (formatSpecifiers.length > 0) {
@@ -291,11 +300,12 @@ English text: "${text}"
 }
 
 // Build prompt for batch translation (multiple texts at once)
-function buildBatchPrompt(texts, targetLangs, protectedWords) {
+function buildBatchPrompt(texts, targetLangs, protectedWords, sourceLanguage = 'en') {
   const protectedList = protectedWords.length > 0 ? protectedWords.join(', ') : null
   const langList = targetLangs.map(lang => `${lang} (${LANG_NAMES[lang] || lang})`).join(', ')
+  const sourceName = getLanguageName(sourceLanguage)
 
-  let systemMessage = `You are a professional translator for a mobile app. Translate multiple English texts to multiple languages.
+  let systemMessage = `You are a professional translator for a mobile app. Translate multiple ${sourceName} (${sourceLanguage}) texts to multiple languages.
 
 CRITICAL RULES:
 1. Preserve ALL formatting specifiers (%@, %d, %lld, %s, etc.) EXACTLY as they appear
@@ -317,7 +327,7 @@ ${protectedList ? '6' : '5'}. Your output must be ONLY a JSON object with transl
     return `[${i}] "${t.text}"${specs.length > 0 ? ` (preserve: ${specs.join(', ')})` : ''}`
   }).join('\n')
 
-  let userMessage = `Translate these English texts to: ${langList}
+  let userMessage = `Translate these ${sourceName} (${sourceLanguage}) texts to: ${langList}
 
 ${textsWithSpecs}
 
@@ -612,8 +622,8 @@ export async function callChatCompletion(config, systemMessage, userMessage, jso
   }
 }
 
-async function translateSingleText(text, targetLangs, config, protectedWords = []) {
-  const { systemMessage, userMessage } = buildPrompt(text, targetLangs, protectedWords)
+async function translateSingleText(text, targetLangs, config, protectedWords = [], sourceLanguage = 'en') {
+  const { systemMessage, userMessage } = buildPrompt(text, targetLangs, protectedWords, sourceLanguage)
 
   try {
     const content = await callChatCompletion(config, systemMessage, userMessage)
@@ -639,8 +649,8 @@ async function translateSingleText(text, targetLangs, config, protectedWords = [
 }
 
 // Translate multiple texts in a single API call
-async function translateBatch(texts, targetLangs, config, protectedWords = []) {
-  const { systemMessage, userMessage } = buildBatchPrompt(texts, targetLangs, protectedWords)
+async function translateBatch(texts, targetLangs, config, protectedWords = [], sourceLanguage = 'en') {
+  const { systemMessage, userMessage } = buildBatchPrompt(texts, targetLangs, protectedWords, sourceLanguage)
 
   try {
     const content = await callChatCompletion(config, systemMessage, userMessage)
@@ -662,7 +672,7 @@ async function translateBatch(texts, targetLangs, config, protectedWords = []) {
     // Map results back to original texts
     const results = texts.map((t, i) => ({
       key: t.key,
-      englishText: t.text,
+      sourceText: t.text,
       translations: parsed[String(i)] || parsed[i] || {},
       error: null,
       missingLangs: t.missingLangs
@@ -675,7 +685,7 @@ async function translateBatch(texts, targetLangs, config, protectedWords = []) {
     return {
       results: texts.map(t => ({
         key: t.key,
-        englishText: t.text,
+        sourceText: t.text,
         translations: {},
         error: error.message || 'Unknown error',
         missingLangs: t.missingLangs
@@ -868,6 +878,8 @@ export async function translateText(prompt, sourceLocale, targetLocale, config) 
 export async function translateStrings(xcstringsData, targetLanguages, config, protectedWords = [], onProgress, concurrency = DEFAULT_CONCURRENT_REQUESTS, batchSize = DEFAULT_TEXTS_PER_BATCH) {
   const data = JSON.parse(JSON.stringify(xcstringsData)) // Deep clone
   const strings = data.strings || {}
+  const sourceLanguage = getSourceLanguage(data)
+  const translationLanguages = targetLanguages.filter(lang => lang !== sourceLanguage)
 
   // Collect texts that need translation
   const textsToTranslate = []
@@ -876,17 +888,17 @@ export async function translateStrings(xcstringsData, targetLanguages, config, p
     if (!value || typeof value !== 'object') continue
 
     const localizations = value.localizations || {}
-    const englishText = localizations.en?.stringUnit?.value || key
+    const sourceText = getSourceText(data, key)
 
-    if (!englishText || !englishText.trim()) continue
+    if (!sourceText || !sourceText.trim()) continue
 
     // Find missing languages for this key
-    const missingLangs = targetLanguages.filter(lang => !localizations[lang])
+    const missingLangs = translationLanguages.filter(lang => !localizations[lang])
 
     if (missingLangs.length > 0) {
       textsToTranslate.push({
         key,
-        englishText,
+        sourceText,
         missingLangs
       })
     }
@@ -912,7 +924,7 @@ export async function translateStrings(xcstringsData, targetLanguages, config, p
   for (let i = 0; i < textsToTranslate.length; i += batchSize) {
     apiBatches.push(textsToTranslate.slice(i, i + batchSize).map(t => ({
       key: t.key,
-      text: t.englishText,
+      text: t.sourceText,
       missingLangs: t.missingLangs
     })))
   }
@@ -930,7 +942,7 @@ export async function translateStrings(xcstringsData, targetLanguages, config, p
     const parallelBatches = apiBatches.slice(i, i + concurrency)
 
     const promises = parallelBatches.map(batch =>
-      translateBatch(batch, targetLanguages, config, protectedWords)
+      translateBatch(batch, translationLanguages, config, protectedWords, sourceLanguage)
     )
 
     const batchResults = await Promise.all(promises)
@@ -938,12 +950,12 @@ export async function translateStrings(xcstringsData, targetLanguages, config, p
     // Flatten results from all parallel batches
     const results = batchResults.flatMap(br => br.results)
 
-    for (const { key, englishText, translations, error, missingLangs } of results) {
+    for (const { key, sourceText, translations, error, missingLangs } of results) {
       current++
 
-      const truncatedText = englishText.length > 40
-        ? englishText.substring(0, 40) + '...'
-        : englishText
+      const truncatedText = sourceText.length > 40
+        ? sourceText.substring(0, 40) + '...'
+        : sourceText
 
       // If there was an error, log it and continue
       if (error) {
@@ -960,16 +972,6 @@ export async function translateStrings(xcstringsData, targetLanguages, config, p
       // Ensure localizations object exists
       if (!strings[key].localizations) {
         strings[key].localizations = {}
-      }
-
-      // Ensure English is present
-      if (!strings[key].localizations.en) {
-        strings[key].localizations.en = {
-          stringUnit: {
-            state: 'translated',
-            value: englishText
-          }
-        }
       }
 
       // Add translations
